@@ -85,7 +85,8 @@ import fr.paris.lutece.plugins.workflowcore.business.state.StateFilter;
 import fr.paris.lutece.plugins.workflowcore.service.resource.IResourceWorkflowService;
 import fr.paris.lutece.plugins.workflowcore.service.state.IStateService;
 import fr.paris.lutece.portal.service.search.SearchItem;
-import fr.paris.lutece.portal.service.util.AppLogService;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
@@ -98,6 +99,7 @@ import jakarta.inject.Inject;
 @ApplicationScoped
 public class SolrFormsIndexer implements SolrIndexer
 {
+    private static final Logger LOGGER = LogManager.getLogger( );
     private static final int TAILLE_LOT = AppPropertiesService.getPropertyInt( Utilities.PROPERTY_BATCH, 100 );
     private static final List<String> LIST_RESSOURCES_NAME = new ArrayList<>( );
 
@@ -201,7 +203,7 @@ public class SolrFormsIndexer implements SolrIndexer
 			
         	} catch (SolrServerException | IOException e)  {
 				
-				AppLogService.error( Utilities.DOC_DELETE_BY_QUERY_ERROR, idFormResponse, e );
+				LOGGER.error( Utilities.DOC_DELETE_BY_QUERY_ERROR, idFormResponse, e );
 	            throw new LuteceSolrRuntimeException( e.getMessage( ), e );
 			} 
         	return Collections.emptyList( );  
@@ -232,7 +234,7 @@ public class SolrFormsIndexer implements SolrIndexer
         }
         catch( Exception e )
         {
-            AppLogService.error( Utilities.DOC_INDEXATION_ERROR, idFormResponse, e );
+            LOGGER.error( Utilities.DOC_INDEXATION_ERROR, idFormResponse, e );
             throw new LuteceSolrRuntimeException( e.getMessage( ), e );
         }
 
@@ -265,7 +267,7 @@ public class SolrFormsIndexer implements SolrIndexer
                     catch( IOException e )
                     {
 
-                        AppLogService.error( e.getMessage( ), e );
+                        LOGGER.error( e.getMessage( ), e );
                         errors.add( SolrIndexerService.buildErrorMessage( e ) );
                         return;
                     }
@@ -507,7 +509,7 @@ public class SolrFormsIndexer implements SolrIndexer
             }
             else
             {
-                AppLogService.error( " FieldNameBuilder {}  already used for formResponse.getId( )  {}  codeQuestion  {} response.getIdResponse( ) {}",
+                LOGGER.error( " FieldNameBuilder {}  already used for formResponse.getId( )  {}  codeQuestion  {} response.getIdResponse( ) {}",
                         fieldNameBuilder.toString( ), formResponseId, codeQuestion, response.getIdResponse( ) );
             }
         
@@ -673,7 +675,7 @@ public class SolrFormsIndexer implements SolrIndexer
                  }
                  else
                  {
-                     AppLogService.error( " FieldNameBuilder {} already used for codeQuestion {} ",
+                     LOGGER.error( " FieldNameBuilder {} already used for codeQuestion {} ",
                              fieldNameBuilder, codeQuestion );
                  }
         }
@@ -735,7 +737,7 @@ public class SolrFormsIndexer implements SolrIndexer
                  }
                  else
                  {
-                     AppLogService.error( " FieldNameBuilder {} already used for codeQuestion {} ",
+                     LOGGER.error( " FieldNameBuilder {} already used for codeQuestion {} ",
                              fieldNameBuilder, codeQuestion );
                  }
         }

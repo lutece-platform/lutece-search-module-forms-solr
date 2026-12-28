@@ -267,7 +267,7 @@ public class SolrFormsIndexer implements SolrIndexer
                     catch( IOException e )
                     {
 
-                        LOGGER.error( e.getMessage( ), e );
+                        LOGGER.error( "A batch of form responses could not be indexed in Solr", e );
                         errors.add( SolrIndexerService.buildErrorMessage( e ) );
                         return;
                     }

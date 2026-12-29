@@ -102,6 +102,8 @@ public class SolrFormsIndexer implements SolrIndexer
 {
     private static final Logger LOGGER = LogManager.getLogger( );
     private static final RepeatedErrorLog BATCH_ERRORS = new RepeatedErrorLog( LOGGER );
+    private static final RepeatedErrorLog DOCUMENT_ERRORS = new RepeatedErrorLog( LOGGER );
+    private static final String KEY_BATCH = "batch";
     private static final RepeatedErrorLog VALUE_ERRORS = new RepeatedErrorLog( LOGGER );
     private static final int TAILLE_LOT = AppPropertiesService.getPropertyInt( Utilities.PROPERTY_BATCH, 100 );
     private static final List<String> LIST_RESSOURCES_NAME = new ArrayList<>( );
@@ -206,7 +208,7 @@ public class SolrFormsIndexer implements SolrIndexer
 			
         	} catch (SolrServerException | IOException e)  {
 				
-				LOGGER.error( Utilities.DOC_DELETE_BY_QUERY_ERROR + ": {}", idFormResponse, RepeatedErrorLog.describe( e ) );
+				DOCUMENT_ERRORS.errorWithoutException( "delete", Utilities.DOC_DELETE_BY_QUERY_ERROR + idFormResponse + ": " + RepeatedErrorLog.describe( e ), e );
 	            throw new LuteceSolrRuntimeException( RepeatedErrorLog.describe( e ), null );
 			} 
         	return Collections.emptyList( );  
@@ -237,7 +239,7 @@ public class SolrFormsIndexer implements SolrIndexer
         }
         catch( Exception e )
         {
-            LOGGER.error( Utilities.DOC_INDEXATION_ERROR + ": {}", idFormResponse, RepeatedErrorLog.describe( e ) );
+            DOCUMENT_ERRORS.errorWithoutException( "document", Utilities.DOC_INDEXATION_ERROR + idFormResponse + ": " + RepeatedErrorLog.describe( e ), e );
             throw new LuteceSolrRuntimeException( RepeatedErrorLog.describe( e ), null );
         }
 
@@ -272,11 +274,15 @@ public class SolrFormsIndexer implements SolrIndexer
                         // the message may quote an answer: neither the log nor the indexing screen gives it; the next batches are indexed
                         String strError = "The form responses " + batch.get( 0 ) + " to " + batch.get( batch.size( ) - 1 ) + " (" + batch.size( )
                                 + ") could not be indexed in Solr: " + RepeatedErrorLog.describe( e );
-                        BATCH_ERRORS.error( "batch", strError, RepeatedErrorLog.withoutMessages( e ) );
+                        BATCH_ERRORS.errorWithoutMessages( KEY_BATCH, strError, e );
                         errors.add( strError );
                     }
                 } );
 
+        if ( errors.isEmpty( ) )
+        {
+            BATCH_ERRORS.end( KEY_BATCH );
+        }
         return errors;
     }
 

@@ -84,6 +84,7 @@ import fr.paris.lutece.plugins.workflowcore.business.state.State;
 import fr.paris.lutece.plugins.workflowcore.business.state.StateFilter;
 import fr.paris.lutece.plugins.workflowcore.service.resource.IResourceWorkflowService;
 import fr.paris.lutece.plugins.workflowcore.service.state.IStateService;
+import fr.paris.lutece.portal.service.util.RepeatedErrorLog;
 import fr.paris.lutece.portal.service.search.SearchItem;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -100,6 +101,8 @@ import jakarta.inject.Inject;
 public class SolrFormsIndexer implements SolrIndexer
 {
     private static final Logger LOGGER = LogManager.getLogger( );
+    private static final RepeatedErrorLog BATCH_ERRORS = new RepeatedErrorLog( LOGGER );
+    private static final RepeatedErrorLog VALUE_ERRORS = new RepeatedErrorLog( LOGGER );
     private static final int TAILLE_LOT = AppPropertiesService.getPropertyInt( Utilities.PROPERTY_BATCH, 100 );
     private static final List<String> LIST_RESSOURCES_NAME = new ArrayList<>( );
 
@@ -203,8 +206,8 @@ public class SolrFormsIndexer implements SolrIndexer
 			
         	} catch (SolrServerException | IOException e)  {
 				
-				LOGGER.error( Utilities.DOC_DELETE_BY_QUERY_ERROR, idFormResponse, e );
-	            throw new LuteceSolrRuntimeException( e.getMessage( ), e );
+				LOGGER.error( Utilities.DOC_DELETE_BY_QUERY_ERROR + ": {}", idFormResponse, RepeatedErrorLog.describe( e ) );
+	            throw new LuteceSolrRuntimeException( RepeatedErrorLog.describe( e ), null );
 			} 
         	return Collections.emptyList( );  
         } 
@@ -234,8 +237,8 @@ public class SolrFormsIndexer implements SolrIndexer
         }
         catch( Exception e )
         {
-            LOGGER.error( Utilities.DOC_INDEXATION_ERROR, idFormResponse, e );
-            throw new LuteceSolrRuntimeException( e.getMessage( ), e );
+            LOGGER.error( Utilities.DOC_INDEXATION_ERROR + ": {}", idFormResponse, RepeatedErrorLog.describe( e ) );
+            throw new LuteceSolrRuntimeException( RepeatedErrorLog.describe( e ), null );
         }
 
         return Arrays.asList( solrItem );
@@ -264,12 +267,13 @@ public class SolrFormsIndexer implements SolrIndexer
                         indexingByBatch( batch, listState, FormHome.getFormList( ), defaultFormResponseState );
 
                     }
-                    catch( IOException e )
+                    catch( IOException | RuntimeException e )
                     {
-
-                        LOGGER.error( "A batch of form responses could not be indexed in Solr", e );
-                        errors.add( SolrIndexerService.buildErrorMessage( e ) );
-                        return;
+                        // the message may quote an answer: neither the log nor the indexing screen gives it; the next batches are indexed
+                        String strError = "The form responses " + batch.get( 0 ) + " to " + batch.get( batch.size( ) - 1 ) + " (" + batch.size( )
+                                + ") could not be indexed in Solr: " + RepeatedErrorLog.describe( e );
+                        BATCH_ERRORS.error( "batch", strError, RepeatedErrorLog.withoutMessages( e ) );
+                        errors.add( strError );
                     }
                 } );
 
@@ -411,7 +415,7 @@ public class SolrFormsIndexer implements SolrIndexer
                 typerService = EntryTypeServiceManager.getEntryTypeService( response.getEntry( ) );
                 if( typerService instanceof EntryTypeGeolocation ) {
                 	
-                	addDynamicFieldGeoloc( formQuestionResponse.getEntryResponse( ), mapFields ,solrItem,formQuestionResponse.getQuestion( ).getCode( ), setFieldNameBuilderUsed);
+                	addDynamicFieldGeoloc( formQuestionResponse.getEntryResponse( ), mapFields ,solrItem, formQuestionResponse.getQuestion( ).getId( ), formQuestionResponse.getQuestion( ).getCode( ), setFieldNameBuilderUsed);
                 	break;
                 }
                 if( typerService instanceof EntryTypeCartography ) {
@@ -420,7 +424,7 @@ public class SolrFormsIndexer implements SolrIndexer
                 	break;
                 }
                 // add the Response Value to solrItem
-                addResponseValue( solrItem, formQuestionResponse.getQuestion( ).getCode( ), typerService, response, formResponse.getId( ),
+                addResponseValue( solrItem, formQuestionResponse.getQuestion( ).getId( ), formQuestionResponse.getQuestion( ).getCode( ), typerService, response, formResponse.getId( ),
                         setFieldNameBuilderUsed, formQuestionResponse.getId( ));
             }
         }
@@ -486,6 +490,8 @@ public class SolrFormsIndexer implements SolrIndexer
      * 
      * @param solrItem
      *            the solrItem object
+     * @param nIdQuestion
+     *            the id of the question
      * @param codeQuestion
      *            the Question code
      * @param entryTypeService
@@ -496,7 +502,7 @@ public class SolrFormsIndexer implements SolrIndexer
      *            the form Response Id
      * @param setFieldNameBuilderUsed
      */
-    private void addResponseValue( SolrItem solrItem, String codeQuestion, IEntryTypeService entryTypeService, Response response, int formResponseId,
+    private void addResponseValue( SolrItem solrItem, int nIdQuestion, String codeQuestion, IEntryTypeService entryTypeService, Response response, int formResponseId,
             Set<String> setFieldNameBuilderUsed, int nIdFormQuestionResponse )
     {
 
@@ -505,7 +511,7 @@ public class SolrFormsIndexer implements SolrIndexer
             if ( !setFieldNameBuilderUsed.contains( fieldNameBuilder.toString( ) ) || ( entryTypeService instanceof EntryTypeCheckBox ) )
             {
                 setFieldNameBuilderUsed.add( fieldNameBuilder.toString( ) );
-                addResponseValueByType( solrItem, entryTypeService, response, fieldNameBuilder,  nIdFormQuestionResponse );
+                addResponseValueByType( solrItem, nIdQuestion, codeQuestion, entryTypeService, response, fieldNameBuilder,  nIdFormQuestionResponse );
             }
             else
             {
@@ -520,6 +526,10 @@ public class SolrFormsIndexer implements SolrIndexer
      * 
      * @param solrItem
      *            the SolrItem object
+     * @param nIdQuestion
+     *            the question id
+     * @param codeQuestion
+     *            the question code
      * @param entryTypeService
      *            the EntryTypeService
      * @param response
@@ -527,20 +537,27 @@ public class SolrFormsIndexer implements SolrIndexer
      * @param fieldNameBuilder
      *            the field Name
      */
-    private void addResponseValueByType( SolrItem solrItem, IEntryTypeService entryTypeService, Response response, StringBuilder fieldNameBuilder, int nIdFormQuestionResponse )
+    static void addResponseValueByType( SolrItem solrItem, int nIdQuestion, String codeQuestion, IEntryTypeService entryTypeService, Response response, StringBuilder fieldNameBuilder, int nIdFormQuestionResponse )
     {
 
         if ( entryTypeService instanceof EntryTypeDate )
         {
 
-            solrItem.addDynamicField( fieldNameBuilder.toString( ) + FormResponseSearchItem.FIELD_DATE_SUFFIX, Long.valueOf( response.getResponseValue( ) ) );
+            Long lDate = toNumber( response.getResponseValue( ), nIdQuestion, codeQuestion, Long::valueOf );
+            if ( lDate != null )
+            {
+                solrItem.addDynamicField( fieldNameBuilder.toString( ) + FormResponseSearchItem.FIELD_DATE_SUFFIX, lDate );
+            }
 
         }
         else if ( entryTypeService instanceof EntryTypeNumbering )
         {
 
-                solrItem.addDynamicField( fieldNameBuilder.append( FormResponseSearchItem.FIELD_INT_SUFFIX ).toString( ),
-                        Long.parseLong( response.getResponseValue( ) ) );
+                Long lNumber = toNumber( response.getResponseValue( ), nIdQuestion, codeQuestion, Long::valueOf );
+                if ( lNumber != null )
+                {
+                    solrItem.addDynamicField( fieldNameBuilder.append( FormResponseSearchItem.FIELD_INT_SUFFIX ).toString( ), lNumber );
+                }
 
          }
          else if ( entryTypeService instanceof EntryTypeGeolocation )
@@ -591,6 +608,38 @@ public class SolrFormsIndexer implements SolrIndexer
     }
 
     /**
+     * Reads a number in an answer. An answer that is not a number is left out of the document, which is indexed with its other answers: the
+     * log counts these answers by question and never gives them.
+     *
+     * @param strValue
+     *            the answer, may be null
+     * @param nIdQuestion
+     *            the question id: two forms may use the same code
+     * @param codeQuestion
+     *            the question code
+     * @param parser
+     *            the conversion
+     * @return the number, null when there is none
+     */
+    private static <T extends Number> T toNumber( String strValue, int nIdQuestion, String codeQuestion, Function<String, T> parser )
+    {
+        if ( StringUtils.isBlank( strValue ) )
+        {
+            return null;
+        }
+        try
+        {
+            return parser.apply( strValue );
+        }
+        catch( NumberFormatException e )
+        {
+            VALUE_ERRORS.warnWithoutException( String.valueOf( nIdQuestion ),
+                    "Solr index of the forms: an answer to the question " + nIdQuestion + " (" + codeQuestion + ") is not a number, it is left out of the index", e );
+            return null;
+        }
+    }
+
+    /**
      * Concatenates the value of the specified field in this record
      * 
      * @param record
@@ -636,13 +685,13 @@ public class SolrFormsIndexer implements SolrIndexer
      */
     private void addDynamicFieldGeoloc( List<Response> listResponse, 
     		Map<Integer,List<fr.paris.lutece.plugins.genericattributes.business.Field>> mapFields, 
-    		SolrItem solrItem, String codeQuestion, Set<String> setFieldNameBuilderUsed )
+    		SolrItem solrItem, int nIdQuestion, String codeQuestion, Set<String> setFieldNameBuilderUsed )
     {
-    	double x;
-    	double y;
+    	Double x;
+    	Double y;
     	String address;    	  
         for (Map.Entry<Integer, List<Response>> mapentry : listResponse.stream().collect(Collectors.groupingBy( Response::getIterationNumber )).entrySet()) {
-       	 		x=0; y=0; address=null;
+       	 		x=null; y=null; address=null;
         		String fieldNameBuilder =  LuceneUtils.createLuceneEntryKey( codeQuestion,  mapentry.getKey( ) ) ;
         		if ( !setFieldNameBuilderUsed.contains( fieldNameBuilder ) )
                 {
@@ -656,18 +705,18 @@ public class SolrFormsIndexer implements SolrIndexer
      		                    break;
      		
      		                case IEntryTypeService.FIELD_X:
-     		                    x= StringUtils.isEmpty(response.getResponseValue( ))? 0: Double.parseDouble( response.getResponseValue( ));
+     		                    x= toNumber( response.getResponseValue( ), nIdQuestion, codeQuestion, Double::valueOf );
      		                    break;
      		
      		                case IEntryTypeService.FIELD_Y:
-     		                	y= StringUtils.isEmpty(response.getResponseValue( ))? 0: Double.parseDouble( response.getResponseValue( ));
+     		                	y= toNumber( response.getResponseValue( ), nIdQuestion, codeQuestion, Double::valueOf );
      		                    break;
      		                default:
      		         
      		                	break;
      		            }
      		        }
-     		        if( address != null && x != 0 && y != 0 ) {
+     		        if( address != null && x != null && y != null && x != 0 && y != 0 ) {
      		        	
      		        	solrItem.addDynamicFieldGeoloc( fieldNameBuilder , address, x, y, FormResponse.RESOURCE_TYPE);
      		        }

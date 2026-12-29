@@ -149,6 +149,16 @@ public class SolrFormsIndexer implements SolrIndexer
     @Override
     public boolean isEnable( )
     {
+        return isIndexerEnabled( );
+    }
+
+    /**
+     * Tells whether the site indexes the form responses in Solr
+     *
+     * @return true if the indexer is enabled in the properties
+     */
+    public static boolean isIndexerEnabled( )
+    {
         return "true".equalsIgnoreCase( AppPropertiesService.getProperty( Utilities.PROPERTY_INDEXER_ENABLE ) );
     }
 
@@ -199,21 +209,14 @@ public class SolrFormsIndexer implements SolrIndexer
     public List<SolrItem> getDocuments( String idFormResponse )
     {
         final FormResponse formResponse = FormResponseHome.findByPrimaryKeyForIndex( Integer.parseInt( idFormResponse ) );
-       
-        if( !formResponse.isPublished( ) ) {
-        	// delete all index linked to uid. We get the uid of the resource to prefix it like we do during the indexation         
-        	try {
-				SolrServerService.getInstance( ).getSolrServer( ).deleteByQuery( SearchItem.FIELD_UID + ":" + ClientUtils.escapeQueryChars(SolrIndexerService.getWebAppName( )) + SolrConstants.CONSTANT_UNDERSCORE
-				        + getResourceUid( String.valueOf( formResponse.getId( )), FormResponse.RESOURCE_TYPE ) );
-			
-        	} catch (SolrServerException | IOException e)  {
-				
-				DOCUMENT_ERRORS.errorWithoutException( "delete", Utilities.DOC_DELETE_BY_QUERY_ERROR + idFormResponse + ": " + RepeatedErrorLog.describe( e ), e );
-	            throw new LuteceSolrRuntimeException( RepeatedErrorLog.describe( e ), null );
-			} 
-        	return Collections.emptyList( );  
-        } 
-        
+
+        // removed since its action was queued, draft or not published: it has no document
+        if ( formResponse == null || !formResponse.isPublished( ) )
+        {
+            removeDocument( idFormResponse );
+            return Collections.emptyList( );
+        }
+
         Form form = FormHome.findByPrimaryKey( formResponse.getFormId( ) );
         State formResponseState = null;
         if ( _stateServiceInstance != null && _stateServiceInstance.isResolvable( ) )
@@ -244,6 +247,27 @@ public class SolrFormsIndexer implements SolrIndexer
         }
 
         return Arrays.asList( solrItem );
+    }
+
+    /**
+     * Removes the document of a form response from the index
+     *
+     * @param strIdFormResponse
+     *            the id of the form response
+     */
+    private void removeDocument( String strIdFormResponse )
+    {
+        try
+        {
+            // the uid of the resource has the name of the webapp as a prefix, like during the indexation
+            SolrServerService.getInstance( ).getSolrServer( ).deleteByQuery( SearchItem.FIELD_UID + ":" + ClientUtils.escapeQueryChars( SolrIndexerService.getWebAppName( ) )
+                    + SolrConstants.CONSTANT_UNDERSCORE + getResourceUid( strIdFormResponse, FormResponse.RESOURCE_TYPE ) );
+        }
+        catch( SolrServerException | IOException e )
+        {
+            DOCUMENT_ERRORS.errorWithoutException( "delete", Utilities.DOC_DELETE_BY_QUERY_ERROR + strIdFormResponse + ": " + RepeatedErrorLog.describe( e ), e );
+            throw new LuteceSolrRuntimeException( RepeatedErrorLog.describe( e ), null );
+        }
     }
 
     /**

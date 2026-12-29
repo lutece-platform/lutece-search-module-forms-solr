@@ -223,12 +223,7 @@ public class SolrFormsIndexer implements SolrIndexer
         {
             formResponseState = _stateServiceInstance.get( ).findByResource( formResponse.getId( ), FormResponse.RESOURCE_TYPE, form.getIdWorkflow( ) );
         }
-        else
-        {
-            formResponseState = new State( );
-            formResponseState.setId( -1 );
-            formResponseState.setName( StringUtils.EMPTY );
-        }
+        formResponseState = getStateToIndex( formResponseState );
         SolrItem solrItem = null;
     	List<FormQuestionResponse> listFormsQuestionResponse= formResponse.getSteps( ).stream( ).flatMap( step -> step.getQuestions( ).stream( ) ).collect( Collectors.toList( ));
     	listFormsQuestionResponse.removeIf(fqr -> !fqr.getQuestion().isPublished());
@@ -247,6 +242,26 @@ public class SolrFormsIndexer implements SolrIndexer
         }
 
         return Arrays.asList( solrItem );
+    }
+
+    /**
+     * The state written in the document of a form response. Without workflow, or before the response has a state, it is the empty one of the full indexing.
+     *
+     * @param state
+     *            the state of the response, null when it has none
+     * @return the state to index, never null
+     */
+    static State getStateToIndex( State state )
+    {
+        if ( state != null )
+        {
+            return state;
+        }
+
+        State emptyState = new State( );
+        emptyState.setId( -1 );
+        emptyState.setName( StringUtils.EMPTY );
+        return emptyState;
     }
 
     /**
